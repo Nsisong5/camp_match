@@ -118,7 +118,7 @@ from camp_match.modules.payment.adapters.provider.paystack.webhook import Paysta
 
 _mock_provider = MockPaymentProviderAdapter()
 
-def get_payment_provider(settings: Annotated[Settings, Depends(get_settings)]) -> Any:
+def get_payment_provider(settings: Settings = Depends(get_settings)) -> Any:
     if settings.payment_provider == "paystack":
         client = PaystackClient(settings)
         webhook_handler = PaystackWebhookHandler(settings)
