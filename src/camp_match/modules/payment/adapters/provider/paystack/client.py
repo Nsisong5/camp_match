@@ -56,16 +56,21 @@ class PaystackClient:
             raise PaystackUncertainError(f"Timeout: {e}") from e
 
     def _handle_response(self, response: httpx.Response) -> dict[str, Any]:
+        try:
+            data = response.json()
+        except ValueError:
+            data = {"message": response.text}
+
         if 200 <= response.status_code < 300:
             try:
-                data = response.json()
-                if not data.get("status"):
+                if not data.get("status", True):
                      raise PaystackRejectedError(f"Provider rejected: {data.get('message')}")
                 return data # type: ignore[no-any-return]
             except (ValueError, ValidationError) as e:
                 raise PaystackParsingError(f"Parsing failed: {e}") from e
         
-        if response.status_code in (400, 401, 403, 404, 422):
-            raise PaystackRejectedError(f"Rejected with status {response.status_code}")
+        msg = data.get("message") or response.text or f"Status {response.status_code}"
+        if response.status_code in (400, 401, 403, 404, 422, 429):
+            raise PaystackRejectedError(f"Paystack Error ({response.status_code}): {msg}")
         
-        raise PaystackUncertainError(f"Uncertain status {response.status_code}")
+        raise PaystackUncertainError(f"Uncertain status {response.status_code}: {msg}")

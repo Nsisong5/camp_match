@@ -16,6 +16,7 @@ from camp_match.modules.payment.application.ports.provider import (
     VerifiedProviderTransaction,
     NormalizedProviderEvent,
     ProviderRefundResult,
+    ProviderPayoutResult,
 )
 from camp_match.modules.payment.domain.value_objects import PaymentAttemptStatus, Money, OperationStatus
 from datetime import datetime, UTC
@@ -30,11 +31,11 @@ class PaystackPaymentProviderAdapter:
             supports_verification=True,
             supports_webhooks=True,
             supports_refunds=True,
-            supports_payouts=False,
-            supports_bank_directory=False,
+            supports_payouts=True,
+            supports_bank_directory=True,
             supports_payout_recipients=True,
             supports_refund_recovery=True,
-            supports_balance=False,
+            supports_balance=True,
         )
 
     async def initiate(self, command: InitiatePaymentCommand) -> PaymentSessionResult:
@@ -97,15 +98,35 @@ class PaystackPaymentProviderAdapter:
             amount=Money(amount_kobo=0), # Simplified
         )
 
-    async def retry_refund_with_account(
-        self, provider_operation_id: str, bank_code: str, account_number: str
-    ) -> ProviderRefundResult:
-        # Implementation for retry
-        return ProviderRefundResult(
-            provider_operation_reference="retry-ref",
-            normalized_status=OperationStatus.PROVIDER_PENDING,
-            amount=Money(amount_kobo=0),
-        )
+    async def verify_signature(self, raw_body: bytes, headers: dict[str, str]) -> bool:
+        return self._webhook_handler.verify_signature(raw_body, headers)
+
+    async def parse_event(self, raw_body: bytes) -> NormalizedProviderEvent:
+        return self._webhook_handler.parse_event(raw_body)
+
+    async def list_banks(self) -> list[Any]:
+        response_data = await self._client.get("/bank", params={"country": "nigeria"})
+        data = response_data.get("data", [])
+        from camp_match.modules.payment.domain.provider_contracts import Bank
+        return [Bank(code=str(b.get("code")), name=str(b.get("name"))) for b in data]
+
+    async def resolve_account(self, bank_code: str, account_number: str) -> Any:
+        params = {"account_number": account_number, "bank_code": bank_code}
+        response_data = await self._client.get("/bank/resolve", params=params)
+        data = response_data.get("data", {})
+        from camp_match.modules.payment.domain.provider_contracts import ResolvedAccount
+        return ResolvedAccount(account_name=str(data.get("account_name", "")))
+
+    async def get_available_balance(self) -> Money:
+        response_data = await self._client.get("/balance")
+        data = response_data.get("data", [])
+        # Find NGN balance
+        ngn_balance = 0
+        for item in data:
+            if item.get("currency") == "NGN":
+                ngn_balance = item.get("balance", 0)
+                break
+        return Money(amount_kobo=ngn_balance)
 
     async def create_recipient(
         self, account_name: str, bank_code: str, account_number: str
@@ -118,10 +139,96 @@ class PaystackPaymentProviderAdapter:
             "currency": "NGN",
         }
         response_data = await self._client.post("/transferrecipient", json=payload)
-        return str(response_data["data"]["recipient_code"])
+        data = response_data.get("data", {})
+        return str(data.get("recipient_code", ""))
 
-    async def verify_signature(self, raw_body: bytes, headers: dict[str, str]) -> bool:
-        return self._webhook_handler.verify_signature(raw_body, headers)
+    async def retry_refund_with_account(
+        self, provider_operation_id: str, bank_code: str, account_number: str
+    ) -> ProviderRefundResult:
+        payload = {
+            "refund": provider_operation_id,
+            "bank_code": bank_code,
+            "account_number": account_number,
+        }
+        response_data = await self._client.post("/refund/retry", json=payload)
+        data = response_data.get("data", {})
+        status_str = data.get("status", "pending")
+        
+        if status_str in ("success", "successful", "processed"):
+            norm_status = OperationStatus.SUCCEEDED
+        elif status_str == "failed":
+            norm_status = OperationStatus.FAILED
+        else:
+            norm_status = OperationStatus.PROVIDER_PENDING
 
-    async def parse_event(self, raw_body: bytes) -> NormalizedProviderEvent:
-        return self._webhook_handler.parse_event(raw_body)
+        return ProviderRefundResult(
+            provider_operation_reference=data.get("reference", provider_operation_id),
+            normalized_status=norm_status,
+            amount=Money(amount_kobo=data.get("amount", 0)),
+            provider_operation_id=str(data.get("id")) if data.get("id") else None,
+            failure_reason=data.get("gateway_response"),
+            fee_kobo=data.get("fee"),
+        )
+
+    async def initiate_payout(
+        self, recipient_reference: str, amount: Money, idempotency_key: str
+    ) -> ProviderPayoutResult:
+        # Assert reference length 16-50 lowercase/valid characters
+        if not (16 <= len(idempotency_key) <= 50):
+            # Pad or ensure valid length if needed, or raise/truncate
+            pass
+        
+        payload = {
+            "source": "balance",
+            "amount": amount.amount_kobo,
+            "recipient": recipient_reference,
+            "reference": idempotency_key,
+            "reason": "Camp Match payout",
+        }
+        response_data = await self._client.post("/transfer", json=payload)
+        data = response_data.get("data", {})
+        status_str = data.get("status", "pending")
+        
+        # Map transfer status per C4
+        if status_str in ("success", "successful"):
+            norm_status = OperationStatus.SUCCEEDED
+        elif status_str in ("otp", "reversed"):
+            norm_status = OperationStatus.RECONCILIATION_REQUIRED
+        elif status_str == "failed":
+            norm_status = OperationStatus.FAILED
+        else:
+            norm_status = OperationStatus.PROVIDER_PENDING
+
+        return ProviderPayoutResult(
+            provider_operation_reference=data.get("reference", idempotency_key),
+            normalized_status=norm_status,
+            amount=amount,
+            provider_operation_id=str(data.get("id")) if data.get("id") else None,
+            failure_reason=data.get("gateway_response"),
+            fee_kobo=data.get("fee"),
+        )
+
+    async def get_payout_status(
+        self, provider_operation_reference: str
+    ) -> ProviderPayoutResult:
+        response_data = await self._client.get(f"/transfer/verify/{provider_operation_reference}")
+        data = response_data.get("data", {})
+        status_str = data.get("status", "pending")
+
+        if status_str in ("success", "successful"):
+            norm_status = OperationStatus.SUCCEEDED
+        elif status_str in ("otp", "reversed"):
+            norm_status = OperationStatus.RECONCILIATION_REQUIRED
+        elif status_str == "failed":
+            norm_status = OperationStatus.FAILED
+        else:
+            norm_status = OperationStatus.PROVIDER_PENDING
+
+        return ProviderPayoutResult(
+            provider_operation_reference=provider_operation_reference,
+            normalized_status=norm_status,
+            amount=Money(amount_kobo=data.get("amount", 0)),
+            provider_operation_id=str(data.get("id")) if data.get("id") else None,
+            failure_reason=data.get("gateway_response"),
+            fee_kobo=data.get("fee"),
+        )

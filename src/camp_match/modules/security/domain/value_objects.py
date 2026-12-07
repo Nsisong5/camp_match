@@ -36,6 +36,7 @@ class Permission(Enum):
     ADMIN_AUDIT_VIEW = "admin.audit.view"
     ADMIN_STAFF_MANAGE = "admin.staff.manage"
     ADMIN_RECOVERY_RUN = "admin.recovery.run"
+    PAYOUT_ACCOUNT_MANAGE = "payment.payout_account.manage"
     EXAMPLE_TEST_PERMISSION = "test.ownership.scoped"  # Test-only
 
 

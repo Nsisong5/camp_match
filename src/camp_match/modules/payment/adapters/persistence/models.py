@@ -88,6 +88,7 @@ class ReleaseOperationModel(Base):
     amount_kobo: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, index=True)
     decision_id: Mapped[UUID] = mapped_column(nullable=False)
+    payout_account_id: Mapped[UUID | None] = mapped_column(ForeignKey("payout_accounts.id"), nullable=True)
     provider_operation_reference: Mapped[str | None] = mapped_column(String, nullable=True, unique=True)
     provider_operation_id: Mapped[str | None] = mapped_column(String, nullable=True)
     provider_fee_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

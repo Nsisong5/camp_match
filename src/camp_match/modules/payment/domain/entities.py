@@ -56,6 +56,7 @@ class ReleaseOperation:
     amount: Money
     status: OperationStatus
     decision_id: EntityId
+    payout_account_id: EntityId | None = None
     provider_operation_reference: str | None = None
     provider_operation_id: str | None = None
     provider_fee_kobo: int | None = None

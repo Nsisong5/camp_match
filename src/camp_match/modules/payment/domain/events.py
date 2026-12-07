@@ -54,3 +54,15 @@ class PaymentDisputeRaised(DomainEvent):
     payment_id: EntityId
     booking_id: EntityId
     student_id: EntityId
+
+
+@dataclass(frozen=True, kw_only=True)
+class PaymentPayoutAccountRequired(DomainEvent):
+    scout_id: EntityId
+    payment_id: EntityId
+
+
+@dataclass(frozen=True, kw_only=True)
+class PaymentRefundNeedsAccount(DomainEvent):
+    student_id: EntityId
+    payment_id: EntityId

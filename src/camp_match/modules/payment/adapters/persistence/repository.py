@@ -98,6 +98,14 @@ class SqlAlchemyPaymentAttemptRepository:
         model = result.scalar_one_or_none()
         return self._to_domain(model) if model else None
 
+    async def list_by_booking_id(self, booking_id: EntityId) -> list[PaymentAttempt]:
+        stmt = select(PaymentAttemptModel).where(
+            PaymentAttemptModel.booking_id == booking_id.value
+        )
+        result = await self._session.execute(stmt)
+        models = result.scalars().all()
+        return [self._to_domain(m) for m in models]
+
     async def update_status(
         self,
         attempt_id: EntityId,
@@ -272,6 +280,7 @@ class SqlAlchemyReleaseOperationRepository:
             amount_kobo=op.amount.amount_kobo,
             status=op.status.value,
             decision_id=op.decision_id.value,
+            payout_account_id=op.payout_account_id.value if op.payout_account_id else None,
             provider_operation_reference=op.provider_operation_reference,
             provider_operation_id=op.provider_operation_id,
             provider_fee_kobo=op.provider_fee_kobo,
@@ -326,6 +335,7 @@ class SqlAlchemyReleaseOperationRepository:
             amount=Money(model.amount_kobo),
             status=OperationStatus(model.status),
             decision_id=EntityId(model.decision_id),
+            payout_account_id=EntityId(model.payout_account_id) if model.payout_account_id else None,
             provider_operation_reference=model.provider_operation_reference,
             provider_operation_id=model.provider_operation_id,
             provider_fee_kobo=model.provider_fee_kobo,
@@ -584,6 +594,9 @@ class SqlAlchemyReleaseDecisionRepository:
         stmt = select(ReleaseDecisionModel).where(ReleaseDecisionModel.id == decision_id.value)
         result = await self._session.execute(stmt)
         return result.scalars().first()
+
+    async def get_by_decision_id(self, decision_id: EntityId) -> Any | None:
+        return await self.get_by_id(decision_id)
 
 
 class SqlAlchemyLedgerRepository:
@@ -899,6 +912,7 @@ class SqlAlchemyPayoutAccountRepository:
         )
         await self._session.execute(stmt)
         await self.add(new_account)
+        await self._session.flush()
 
     def _to_domain(self, model: PayoutAccountModel) -> PayoutAccount:
         return PayoutAccount(

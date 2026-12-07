@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from camp_match.modules.identity.domain.entities import Account
+from camp_match.modules.identity.domain.entities import UserAccount
 from camp_match.shared_kernel.domain.identifiers import EntityId
 
 

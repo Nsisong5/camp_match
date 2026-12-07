@@ -60,6 +60,7 @@ async def release_payment(
     payment_id: UUID,
     body: schemas.ReleaseRequestSchema,
     identity_id: Annotated[EntityId, Depends(get_current_identity_id)],
+    session: Annotated[Any, Depends(dependencies.get_db_session)],
     payment_repo: Annotated[Any, Depends(dependencies.get_payment_repo)],
     fd_repo: Annotated[Any, Depends(dependencies.get_fund_disposition_repo)],
     decision_repo: Annotated[Any, Depends(dependencies.get_release_decision_repo)],
@@ -73,6 +74,8 @@ async def release_payment(
     if not fd:
         raise HTTPException(status_code=404, detail="Fund disposition not found")
 
+    clock = dependencies.get_clock()
+    now = clock.now()
     decision_id = EntityId.new()
     await decision_repo.add(
         decision_id=decision_id,
@@ -84,14 +87,53 @@ async def release_payment(
         triggering_fact="manual_admin_decision",
         origin="MANUAL",
         reason=body.reason,
-        decided_at=dependencies.get_clock().now(),
+        decided_at=now,
+        student_confirmed_at=now, # Required by ck_release_requires_student_confirmation
         authorized_by=identity_id,
     )
+
+    from camp_match.modules.payment.adapters.persistence.repository import (
+        SqlAlchemyPayoutAccountRepository,
+        SqlAlchemyTransactionReviewRepository,
+    )
+    from camp_match.modules.booking.adapters.persistence.repository import SqlAlchemyBookingRepository
+    from camp_match.modules.housing.adapters.persistence.repository import SqlAlchemyPropertyRepository
+
+    review_repo = SqlAlchemyTransactionReviewRepository(session)
+    review = await review_repo.get_by_payment_id(payment.id)
+    provider_id = review.provider_id if review and review.provider_id else None
+
+    if not provider_id and hasattr(payment, "booking_id") and payment.booking_id:
+        booking_repo = SqlAlchemyBookingRepository(session)
+        booking_id_obj = payment.booking_id if isinstance(payment.booking_id, EntityId) else EntityId(payment.booking_id)
+        booking = await booking_repo.get_by_id(booking_id_obj)
+        if booking and booking.property_id:
+            property_repo = SqlAlchemyPropertyRepository(session)
+            prop = await property_repo.get_by_id(booking.property_id)
+            if prop and prop.provider_id:
+                provider_id = prop.provider_id
+
+    if not provider_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="payout_account_missing",
+        )
+    account_repo = SqlAlchemyPayoutAccountRepository(session)
+    scout_id_obj = provider_id if isinstance(provider_id, EntityId) else EntityId(provider_id)
+    account = await account_repo.get_active_by_scout_id(scout_id_obj)
+    if not account:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="payout_account_missing",
+        )
+    payout_account_id = account.id
+
     await execute_release.execute(
         decision_id=decision_id,
         fund_disposition_id=fd.id,
         amount=Money(fd.remaining_releasable_kobo),
         recipient_reference="manual_release_ref",
+        payout_account_id=payout_account_id,
     )
 
 

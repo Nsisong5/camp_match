@@ -34,6 +34,14 @@ class PaystackWebhookHandler:
         event_type = event_data.get("event")
         data = event_data.get("data", {})
         
+        data = event_data.get("data", {})
+        data_id = data.get("id")
+        if not data_id:
+            # Per specification C5: an event with no data.id is FAILED_VALIDATION
+            raise ValueError("Webhook event missing data.id")
+        
+        provider_event_id = f"{event_type}:{data_id}"
+
         # Determine subject kind and status
         if event_type == "charge.success":
             subject_kind = SubjectKind.PAYMENT
@@ -57,7 +65,7 @@ class PaystackWebhookHandler:
             amount = Money(amount_kobo=0)
             
         return NormalizedProviderEvent(
-            provider_event_id=str(event_data.get("id")),
+            provider_event_id=provider_event_id,
             event_type=event_type,
             provider_reference=provider_ref,
             normalized_status=status,

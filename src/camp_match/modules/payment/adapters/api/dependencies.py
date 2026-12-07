@@ -305,10 +305,15 @@ def get_initiate_payment_use_case(
     attempt_repo: Annotated[SqlAlchemyPaymentAttemptRepository, Depends(get_payment_attempt_repo)],
     booking_provider: Annotated[InProcessBookingProvider, Depends(get_booking_provider)],
     provider: Annotated[Any, Depends(get_payment_provider)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
     clock: Annotated[SystemClock, Depends(get_clock)],
 ) -> InitiatePaymentUseCase:
-    return InitiatePaymentUseCase(attempt_repo, booking_provider, provider, uow, clock)
+    from camp_match.modules.identity.adapters.persistence.repository import SqlAlchemyIdentityRepository
+    from camp_match.modules.payment.adapters.identity.payer_contact_provider import IdentityBackedPayerContactProvider
+    account_repo = SqlAlchemyIdentityRepository(session)
+    payer_contact_provider = IdentityBackedPayerContactProvider(account_repo)
+    return InitiatePaymentUseCase(attempt_repo, booking_provider, provider, payer_contact_provider, uow, clock)
 
 
 def get_verify_payment_attempt_use_case(
@@ -353,6 +358,7 @@ def get_process_webhook_use_case(
 
 def get_execute_release_use_case(
     release_repo: Annotated[SqlAlchemyReleaseOperationRepository, Depends(get_release_operation_repo)],
+    refund_repo: Annotated[SqlAlchemyRefundOperationRepository, Depends(get_refund_operation_repo)],
     fund_disposition_repo: Annotated[SqlAlchemyFundDispositionRepository, Depends(get_fund_disposition_repo)],
     ledger_repo: Annotated[SqlAlchemyLedgerRepository, Depends(get_ledger_repo)],
     provider: Annotated[Any, Depends(get_payment_provider)],
@@ -361,6 +367,10 @@ def get_execute_release_use_case(
     release_decision_repo: Annotated[SqlAlchemyReleaseDecisionRepository, Depends(get_release_decision_repo)],
     review_repo: Annotated[SqlAlchemyTransactionReviewRepository, Depends(get_transaction_review_repo)],
 ) -> ExecuteReleaseUseCase:
+    from camp_match.modules.payment.application.use_cases.apply_operation_outcome import ApplyOperationOutcome
+    apply_outcome = ApplyOperationOutcome(
+        release_repo, refund_repo, fund_disposition_repo, ledger_repo, uow, clock
+    )
     return ExecuteReleaseUseCase(
         release_repo,
         fund_disposition_repo,
@@ -368,6 +378,7 @@ def get_execute_release_use_case(
         provider,
         uow,
         clock,
+        apply_outcome=apply_outcome,
         release_decision_repo=release_decision_repo,
         review_repo=review_repo,
     )

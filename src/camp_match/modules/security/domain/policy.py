@@ -22,6 +22,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.ADMIN_AUDIT_VIEW,
         Permission.ADMIN_STAFF_MANAGE,
         Permission.ADMIN_RECOVERY_RUN,
+        Permission.PAYOUT_ACCOUNT_MANAGE,
         Permission.EXAMPLE_TEST_PERMISSION,
     ]),
     Role.OPERATIONS: frozenset([
@@ -43,6 +44,7 @@ _ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.VERIFICATION_MANAGE,
         Permission.MESSAGING_PARTICIPATE,
         Permission.SAFETY_REPORT_SUBMIT,
+        Permission.PAYOUT_ACCOUNT_MANAGE,
     ]),
 }
 

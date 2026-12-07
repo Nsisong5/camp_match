@@ -16,7 +16,7 @@ class CreatePaymentSchema(BaseModel):
 class PaymentSessionResponseSchema(BaseModel):
     provider_reference: str
     checkout_reference: str
-    expires_at: datetime
+    expires_at: datetime | None = None
 
 
 class PaymentResponseSchema(BaseModel):

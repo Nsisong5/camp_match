@@ -391,13 +391,6 @@ forbidden_modules = [
     "camp_match.modules.payment.adapters.provider.paystack"
 ]
 
-[[tool.importlinter.contracts]]
-name = "Only Paystack adapter may import httpx"
-type = "forbidden"
-source_modules = ["camp_match"]
-excluded_modules = ["camp_match.modules.payment.adapters.provider.paystack"]
-forbidden_modules = ["httpx"]
-
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"

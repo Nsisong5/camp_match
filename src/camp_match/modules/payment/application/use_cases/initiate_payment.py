@@ -9,6 +9,7 @@ from camp_match.modules.payment.application.errors import (
     UnsupportedProviderCapability,
 )
 from camp_match.modules.payment.application.ports.inbound import InitiatePaymentRequest
+from camp_match.modules.payment.application.ports.identity import PayerContactProvider
 from camp_match.modules.payment.application.ports.outbound import (
     BookingProvider,
     PaymentAttemptRepository,
@@ -38,12 +39,14 @@ class InitiatePaymentUseCase:
         attempt_repo: PaymentAttemptRepository,
         booking_provider: BookingProvider,
         payment_initiation_provider: PaymentInitiationCapability,
+        payer_contact_provider: PayerContactProvider,
         uow: UnitOfWork,
         clock: Clock,
     ) -> None:
         self.attempt_repo = attempt_repo
         self.booking_provider = booking_provider
         self.payment_initiation_provider = payment_initiation_provider
+        self.payer_contact_provider = payer_contact_provider
         self.uow = uow
         self.clock = clock
 
@@ -56,9 +59,16 @@ class InitiatePaymentUseCase:
                 idempotency_key=request.idempotency_key,
                 attempt_id=existing.id,
             )
+            checkout_ref = (
+                f"https://checkout.paystack.com/{existing.provider_reference}"
+                if existing.provider_name == "paystack" and existing.provider_reference
+                else f"https://mockpay.test/checkout/{existing.provider_reference}"
+                if existing.provider_reference
+                else ""
+            )
             return PaymentSessionResult(
                 provider_reference=existing.provider_reference or "",
-                checkout_reference=f"https://mockpay.test/checkout/{existing.provider_reference}" if existing.provider_reference else "",
+                checkout_reference=checkout_ref,
                 expires_at=self.clock.now(),
             )
 
@@ -96,10 +106,13 @@ class InitiatePaymentUseCase:
             if not caps.supports_initiation:
                 raise UnsupportedProviderCapability("Provider does not support initiation.")
 
+        payer_email = await self.payer_contact_provider.get_payer_email(request.caller_id)
+
         command = InitiatePaymentCommand(
             payment_attempt_id=attempt_id,
             amount=amount,
             idempotency_key=request.idempotency_key,
+            payer_email=payer_email,
             return_context=request.return_context,
         )
 

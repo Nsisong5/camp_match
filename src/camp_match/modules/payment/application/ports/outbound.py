@@ -99,6 +99,9 @@ class PaymentAttemptRepository(Protocol):
     async def get_by_provider_reference(self, provider_reference: str) -> PaymentAttempt | None:
         ...
 
+    async def list_by_booking_id(self, booking_id: EntityId) -> list[PaymentAttempt]:
+        ...
+
     async def update_status(
         self,
         attempt_id: EntityId,
@@ -227,6 +230,9 @@ class ReleaseDecisionRepository(Protocol):
         ...
 
     async def get_by_id(self, decision_id: EntityId) -> Any | None:
+        ...
+
+    async def get_by_decision_id(self, decision_id: EntityId) -> Any | None:
         ...
 
 
